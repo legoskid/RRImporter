@@ -113,7 +113,7 @@ def upload_image_file(file_path, room_id, api_url, token):
     with open(file_path, "rb") as f:
         image_data = f.read()
 
-    boundary = f"BestHTTP_HTTPMultiPartForm_{datetime.now().strftime('%H%M%S%f')}"
+    boundary = f"BestHTTP_HTTPMultiPartForm_81C0FC30"
     meta = json.dumps(
         {
             "playerIds": None,
@@ -121,28 +121,27 @@ def upload_image_file(file_path, room_id, api_url, token):
             "roomId": room_id,
             "playerEventId": 0,
             "accessibility": 0,
-            "description": None,
         },
         separators=(",", ":"),
     ).encode("utf-8")
 
     parts = [
         {
-            "content_disposition": f'form-data; name="image"; filename="file{ext}"',
-            "content_type": img_content_type,
-            "data": image_data,
-        },
-        {
             "content_disposition": 'form-data; name="imgMeta"',
             "content_type": "text/plain; charset=utf-8",
             "data": meta,
+        },
+        {
+            "content_disposition": f'form-data; name="image"; filename="file.bin"',
+            "content_type": img_content_type,
+            "data": image_data,
         },
     ]
 
     body = build_multipart(parts, boundary)
     url = f"{api_url.rstrip('/')}/api/images/v4/uploadsaved"
     headers = base_headers(token)
-    headers["Content-Type"] = f"multipart/form-data; boundary={boundary}"
+    headers["Content-Type"] = f"multipart/form-data; boundary=\"{boundary}\""
 
     response = requests.post(url, data=body, headers=headers, timeout=120, verify=False)
     response.raise_for_status()
@@ -162,17 +161,17 @@ def upload_storage_file(file_path, storage_url, token, file_type, references=Non
     with open(file_path, "rb") as f:
         file_data = f.read()
 
-    boundary = f"BestHTTP_HTTPMultiPartForm_{datetime.now().strftime('%H%M%S%f')}"
-    parts = [
-        {
-            "content_disposition": 'form-data; name="File"; filename="File"',
-            "content_type": "application/octet-stream",
-            "data": file_data,
-        },
+    boundary = f"BestHTTP_HTTPMultiPartForm_F75AE890"
+    parts = [   
         {
             "content_disposition": 'form-data; name="FileType"',
             "content_type": "text/plain; charset=utf-8",
             "data": str(file_type).encode("ascii"),
+        },
+        {
+            "content_disposition": 'form-data; name="File"; filename="file.bin"',
+            "content_type": "application/octet-stream",
+            "data": file_data,
         },
     ]
 
@@ -188,9 +187,9 @@ def upload_storage_file(file_path, storage_url, token, file_type, references=Non
     body = build_multipart(parts, boundary)
     url = f"{storage_url.rstrip('/')}/upload"
     headers = base_headers(token)
-    headers["Content-Type"] = f"multipart/form-data; boundary={boundary}"
+    headers["Content-Type"] = f"multipart/form-data; boundary=\"{boundary}\""
 
-    response = requests.post(url, data=body, headers=headers, timeout=120)
+    response = requests.post(url, data=body, headers=headers, timeout=120, verify=False)
     response.raise_for_status()
 
     try:
@@ -481,7 +480,7 @@ def fetch_nameserver_urls(nameserver_url, token):
 
 def main():
     print("=== RRImporter ===\n")
-    upload_image_file("C:\\Users\\Administrator\\Documents\\sus\\CubeGuys.Remastered\\image.jpg", 302, "https://reloxa.xyz", "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0OSIsImlhdCI6MTc4MTMyMTc3OCwicm9sZSI6WyJnYW1lQ2xpZW50IiwiZGV2ZWxvcGVyIiwibW9kZXJhdG9yIiwia2VlcHNha2UiXSwiZXhwIjoxNzgzOTEzNzc4LCJpc3MiOiJWQU5BRElVTVBST01PUk9UWSJ9.YMBoVSG1xMugWPOCDIwlEpmjfZMLaMU295bjyh-CERs")
+    #upload_storage_file("C:\\Users\\Administrator\\Documents\\sus\\92h0izdzodolblbuzgme7pptf.htr", "https://reloxa.xyz", "", file_type=2)#upload_image_file("C:\\Users\\Administrator\\Documents\\sus\\CubeGuys.Remastered\\image.jpg", 302, "https://reloxa.xyz", "")
     args = parse_args()
 
     token, root_folder, nameserver_url, clone_room_id, current_save_format = prompt_if_missing(args)
