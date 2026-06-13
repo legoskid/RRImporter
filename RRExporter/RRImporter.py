@@ -47,7 +47,7 @@ def request_json(method, url, token, body=None, content_type="application/x-www-
     if body is not None:
         headers["Content-Type"] = content_type
 
-    response = requests.request(method, url, data=body, headers=headers, timeout=120)
+    response = requests.request(method, url, data=body, headers=headers, timeout=120, verify=False)
     response.raise_for_status()
 
     try:
