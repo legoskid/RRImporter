@@ -222,7 +222,7 @@ def random_five_letters():
     return "".join(random.choice(string.ascii_letters) for _ in range(5))
 
 
-def process_subfolder(subfolder_path, room_id, api_url, rooms_url, storage_url, token):
+def process_subfolder(subfolder_path, room_id, api_url, rooms_url, storage_url, token, current_save_format):
     print(f"    Subfolder: {subfolder_path}")
 
     htr_mapping = {}
@@ -304,11 +304,35 @@ def process_subfolder(subfolder_path, room_id, api_url, rooms_url, storage_url, 
         print(f"      ERROR: could not find new subroom '{subroom_name}' in response")
         return
 
-    save_subroom_url = f"{rooms_url.rstrip('/')}/rooms/{room_id}/subrooms/{target_subroom_id}"
-    save_subroom_body = f"filename={quote_plus(uploaded_room_filename)}&inventionUsage=CAE%3D"
+    save_subroom_url = f"{rooms_url.rstrip('/')}/rooms/{room_id}/subrooms/{target_subroom_id}/data"
+    if current_save_format in ("", "y"):
+        save_subroom_body = json.dumps(
+            {
+                "UnityAssetId": None,
+                "RoomData": {
+                    "Filename": None,
+                    "Hash": None,
+                    "OwnershipProof": None,
+                },
+                "SubRoomData": {
+                    "Filename": uploaded_room_filename,
+                    "Hash": None,
+                    "OwnershipProof": None,
+                },
+                "InventionUsage": "CAE=",
+                "PersistenceVersion": 50,
+                "Description": "",
+                "AutoPublish": True,
+            },
+            separators=(",", ":"),
+        )
+        save_content_type = "application/json"
+    else:
+        save_subroom_body = f"filename={quote_plus(uploaded_room_filename)}&inventionUsage=CAE%3D"
+        save_content_type = "application/x-www-form-urlencoded"
 
     try:
-        _ = request_json("POST", save_subroom_url, token, body=save_subroom_body)
+        _ = request_json("POST", save_subroom_url, token, body=save_subroom_body, content_type=save_content_type)
     except Exception as exc:
         print(f"      ERROR saving subroom {target_subroom_id} for room {room_id}: {exc}")
         return
@@ -316,7 +340,7 @@ def process_subfolder(subfolder_path, room_id, api_url, rooms_url, storage_url, 
     print(f"      Subroom {target_subroom_id} updated.")
 
 
-def process_selected_folder(selected_folder, clone_from_room_id, api_url, rooms_url, storage_url, token):
+def process_selected_folder(selected_folder, clone_from_room_id, api_url, rooms_url, storage_url, token, current_save_format):
     print(f"\nProcessing selected folder: {selected_folder}")
 
     selected_json = load_single_json_object(selected_folder)
@@ -401,7 +425,7 @@ def process_selected_folder(selected_folder, clone_from_room_id, api_url, rooms_
 
     print(f"  Found {len(subfolders)} subfolder(s) to import.")
     for subfolder in sorted(subfolders):
-        process_subfolder(subfolder, cloned_room_id, api_url, rooms_url, storage_url, token)
+        process_subfolder(subfolder, cloned_room_id, api_url, rooms_url, storage_url, token, current_save_format)
 
 
 def parse_args():
@@ -505,7 +529,7 @@ def main():
         print(f"Found {len(selected_folders)} selected folder(s) under: {root_folder}")
 
         for selected_folder in sorted(selected_folders):
-            process_selected_folder(selected_folder, clone_room_id, api_url, rooms_url, storage_url, token)
+            process_selected_folder(selected_folder, clone_room_id, api_url, rooms_url, storage_url, token, current_save_format)
 
         print("\nAll selected folders processed.")
     finally:
