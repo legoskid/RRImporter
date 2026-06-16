@@ -299,7 +299,7 @@ def process_subfolder(subfolder_path, room_id, api_url, rooms_url, storage_url, 
     room_files = [file_path for file_path in files if file_path.lower().endswith(".room")]
     if len(room_files) != 1:
         print(f"      Skipping subfolder: expected exactly 1 .room file, found {len(room_files)}")
-        return
+        return None
 
     room_file = room_files[0]
     edit_tag = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
@@ -317,7 +317,7 @@ def process_subfolder(subfolder_path, room_id, api_url, rooms_url, storage_url, 
         )
     except Exception as exc:
         print(f"      ERROR uploading edited room file '{edited_room_path}': {exc}")
-        return
+        return None
 
     print(f"      Uploaded room file: {uploaded_room_filename}")
 
@@ -329,13 +329,13 @@ def process_subfolder(subfolder_path, room_id, api_url, rooms_url, storage_url, 
         create_subroom_payload = request_json("POST", create_subroom_url, token, body=create_subroom_body)
     except Exception as exc:
         print(f"      ERROR creating subroom for room {room_id}: {exc}")
-        return
+        return None
 
     value_obj = create_subroom_payload.get("value") if isinstance(create_subroom_payload, dict) else None
     subrooms = value_obj.get("SubRooms") if isinstance(value_obj, dict) else None
     if not isinstance(subrooms, list):
         print(f"      ERROR: create subroom response missing value.SubRooms: {create_subroom_payload}")
-        return
+        return None
 
     target_subroom_id = None
     for subroom in subrooms:
@@ -345,7 +345,7 @@ def process_subfolder(subfolder_path, room_id, api_url, rooms_url, storage_url, 
 
     if target_subroom_id is None:
         print(f"      ERROR: could not find new subroom '{subroom_name}' in response")
-        return
+        return None
 
     save_subroom_url = f"{rooms_url.rstrip('/')}/rooms/{room_id}/subrooms/{target_subroom_id}/data"
     if current_save_format in ("", "y"):
@@ -378,9 +378,10 @@ def process_subfolder(subfolder_path, room_id, api_url, rooms_url, storage_url, 
         _ = request_json("POST", save_subroom_url, token, body=save_subroom_body, content_type=save_content_type)
     except Exception as exc:
         print(f"      ERROR saving subroom {target_subroom_id} for room {room_id}: {exc}")
-        return
+        return None
 
     print(f"      Subroom {target_subroom_id} updated.")
+    return target_subroom_id
 
 
 def process_selected_folder(selected_folder, clone_from_room_id, api_url, rooms_url, storage_url, token, current_save_format):
@@ -423,6 +424,15 @@ def process_selected_folder(selected_folder, clone_from_room_id, api_url, rooms_
 
     print(f"  Cloned room successfully. New RoomId: {cloned_room_id}")
     print(f"  Clone response SubRooms: {subrooms}")
+
+    existing_subroom_ids = []
+    if isinstance(subrooms, list):
+        for sr in subrooms:
+            if isinstance(sr, dict):
+                sid = sr.get("SubRoomId")
+                if sid is not None:
+                    existing_subroom_ids.append(sid)
+    print(f"  Noted {len(existing_subroom_ids)} existing subroom(s) to delete after import.")
 
     preferred_image = os.path.join(selected_folder, "image.jpg")
     if os.path.isfile(preferred_image):
@@ -467,8 +477,38 @@ def process_selected_folder(selected_folder, clone_from_room_id, api_url, rooms_
     ]
 
     print(f"  Found {len(subfolders)} subfolder(s) to import.")
-    for subfolder in sorted(subfolders):
-        process_subfolder(subfolder, cloned_room_id, api_url, rooms_url, storage_url, token, current_save_format)
+    sorted_subfolders = sorted(subfolders)
+    new_subroom_ids = []
+    for subfolder in sorted_subfolders:
+        new_id = process_subfolder(subfolder, cloned_room_id, api_url, rooms_url, storage_url, token, current_save_format)
+        new_subroom_ids.append(new_id)
+
+    for sid in existing_subroom_ids:
+        delete_url = f"{rooms_url.rstrip('/')}/rooms/{cloned_room_id}/subrooms/{sid}"
+        try:
+            response = requests.delete(delete_url, headers=base_headers(token), timeout=120, verify=False)
+            response.raise_for_status()
+            print(f"  Deleted original subroom {sid}.")
+        except Exception as exc:
+            print(f"  ERROR deleting original subroom {sid}: {exc}")
+
+    selected_subrooms = selected_json.get("SubRooms") or []
+    for i, new_id in enumerate(new_subroom_ids):
+        if new_id is None:
+            continue
+        subroom_name = None
+        if i < len(selected_subrooms) and isinstance(selected_subrooms[i], dict):
+            subroom_name = selected_subrooms[i].get("Name")
+        if not subroom_name:
+            print(f"  No Name found for subfolder index {i}; skipping rename of subroom {new_id}.")
+            continue
+        modify_url = f"{rooms_url.rstrip('/')}/rooms/{cloned_room_id}/subrooms/{new_id}/modify"
+        modify_body = f"name={quote_plus(str(subroom_name))}&accessibility=1&maxPlayers=12"
+        try:
+            _ = request_json("PUT", modify_url, token, body=modify_body)
+            print(f"  Renamed subroom {new_id} to '{subroom_name}'.")
+        except Exception as exc:
+            print(f"  ERROR renaming subroom {new_id} to '{subroom_name}': {exc}")
 
 
 def parse_args():
