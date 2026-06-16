@@ -16,6 +16,8 @@ except ImportError:
 
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+EXPECTED_UNITY_SCENE_ID = "a75f7547-79eb-47c6-8986-6767abcb4f92"
+SESSION_UNITY_SCENE_ROOM_IDS = {}
 
 
 class TeeFile:
@@ -265,6 +267,69 @@ def random_five_letters():
     return "".join(random.choice(string.ascii_letters) for _ in range(5))
 
 
+def collect_subroom_scene_ids(selected_json):
+    subrooms = selected_json.get("SubRooms")
+    if not isinstance(subrooms, list):
+        return []
+
+    entries = []
+    for index, subroom in enumerate(subrooms):
+        if not isinstance(subroom, dict):
+            continue
+        entries.append(
+            {
+                "index": index,
+                "name": subroom.get("Name"),
+                "unity_scene_id": subroom.get("UnitySceneId"),
+            }
+        )
+    return entries
+
+
+def resolve_clone_room_id(selected_json, default_clone_room_id):
+    scene_entries = collect_subroom_scene_ids(selected_json)
+    if not scene_entries:
+        return default_clone_room_id
+
+    modified_entries = [
+        entry
+        for entry in scene_entries
+        if entry["unity_scene_id"] is not None and entry["unity_scene_id"] != EXPECTED_UNITY_SCENE_ID
+    ]
+    if not modified_entries:
+        return default_clone_room_id
+
+    print("  UnitySceneId values found in SubRooms:")
+    for entry in scene_entries:
+        scene_id = entry["unity_scene_id"] if entry["unity_scene_id"] is not None else "<missing>"
+        name = entry["name"] if entry["name"] else f"SubRoom[{entry['index']}]"
+        if entry["unity_scene_id"] is None:
+            status = "missing"
+        elif entry in modified_entries:
+            status = "modified"
+        else:
+            status = "expected"
+        print(f"    - {name}: {scene_id} [{status}]")
+
+    mapped_room_ids = [
+        SESSION_UNITY_SCENE_ROOM_IDS.get(entry["unity_scene_id"])
+        for entry in modified_entries
+    ]
+    if all(mapped_room_ids) and len(set(mapped_room_ids)) == 1:
+        cached_room_id = mapped_room_ids[0]
+        print(f"  Using cached clone room ID for modified UnitySceneId(s): {cached_room_id}")
+        return cached_room_id
+
+    while True:
+        print("  One or more SubRooms use a modified UnitySceneId. Enter a new room ID to clone from:", end=" ")
+        clone_room_id = input().strip()
+        if clone_room_id:
+            for entry in modified_entries:
+                SESSION_UNITY_SCENE_ROOM_IDS[entry["unity_scene_id"]] = clone_room_id
+            return clone_room_id
+        print("  Room ID cannot be empty.")
+
+
 def process_subfolder(subfolder_path, room_id, api_url, rooms_url, storage_url, token, current_save_format):
     print(f"    Subfolder: {subfolder_path}")
 
@@ -396,6 +461,8 @@ def process_selected_folder(selected_folder, clone_from_room_id, api_url, rooms_
     if not room_name:
         print("  Skipping folder: JSON object missing Name")
         return
+
+    clone_from_room_id = resolve_clone_room_id(selected_json, clone_from_room_id)
 
     clone_url = f"{rooms_url.rstrip('/')}/rooms/{clone_from_room_id}/clone"
     clone_body = f"name={quote_plus(str(room_name))}"
