@@ -9,6 +9,11 @@ from urllib.parse import quote_plus
 
 import requests
 
+try:
+    import blackboxprotobuf
+except ImportError:
+    blackboxprotobuf = None
+
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -203,13 +208,51 @@ def upload_storage_file(file_path, storage_url, token, file_type, references=Non
     return filename
 
 
+def _replace_strings_in_decoded_protobuf(value, mapping):
+    if isinstance(value, str):
+        return mapping.get(value, value)
+
+    if isinstance(value, bytes):
+        try:
+            decoded = value.decode("utf-8")
+        except UnicodeDecodeError:
+            return value
+
+        replacement = mapping.get(decoded, None)
+        if replacement is not None:
+            return replacement.encode("utf-8")
+        return value
+
+    if isinstance(value, list):
+        return [_replace_strings_in_decoded_protobuf(item, mapping) for item in value]
+
+    if isinstance(value, dict):
+        return {key: _replace_strings_in_decoded_protobuf(item, mapping) for key, item in value.items()}
+
+    return value
+
+
 def replace_binary_strings(room_source_path, htr_mapping, output_tag):
+    if blackboxprotobuf is None:
+        raise RuntimeError(
+            "blackboxprotobuf is required for protobuf-safe room edits. "
+            "Install it with: py -m pip install blackboxprotobuf"
+        )
+
     with open(room_source_path, "rb") as f:
         room_data = f.read()
 
-    replaced = room_data
-    for local_name, server_name in htr_mapping.items():
-        replaced = replaced.replace(local_name.encode("utf-8"), server_name.encode("utf-8"))
+    try:
+        decoded_message, message_typedef = blackboxprotobuf.decode_message(room_data)
+    except Exception as exc:
+        raise ValueError(f"Failed to decode protobuf room file '{room_source_path}': {exc}") from exc
+
+    updated_message = _replace_strings_in_decoded_protobuf(decoded_message, htr_mapping)
+
+    try:
+        replaced = blackboxprotobuf.encode_message(updated_message, message_typedef)
+    except Exception as exc:
+        raise ValueError(f"Failed to encode protobuf room file '{room_source_path}': {exc}") from exc
 
     output_name = f"edited_{output_tag}_{os.path.basename(room_source_path)}"
     output_path = os.path.join(SCRIPT_DIR, output_name)
